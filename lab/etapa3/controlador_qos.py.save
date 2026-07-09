@@ -1,0 +1,67 @@
+from ryu.base import app_manager
+from ryu.controller import ofp_event
+from ryu.controller.handler import CONFIG_DISPATCHER, MAIN_DISPATCHER, set_ev_cls
+from ryu.ofproto import ofproto_v1_3
+from ryu.lib.packet import packet, ethernet, ether_types, ipv4, tcp
+from ryu.topology import event
+from ryu.topology.api import get_switch, get_link
+from ryu.lib import hub
+from collections import defaultdict, deque
+import time
+
+# Limiar de throughput em bytes/s para detectar degradacao
+# 500 kbps = 62500 bytes/s
+LIMIAR_DEGRADACAO = 62500
+
+# Porta do servidor de video
+PORTA_VIDEO = 8080
+
+# Intervalo de monitoramento em segundos
+INTERVALO_MONITOR = 5
+
+class ControladorQoS(app_manager.RyuApp):
+    OFP_VERSIONS = [ofproto_v1_3.OFP_VERSION]
+
+    def __init__(self, *args, **kwargs):
+        super(ControladorQoS, self).__init__(*args, **kwargs)
+        self.mac_to_dpid_port = {}
+        self.adjacency        = defaultdict(dict)
+        self.datapaths        = {}
+        # Armazena estatisticas de fluxo anteriores para calcular taxa
+        self.stats_anteriores = {}
+        # Flag indicando se QoS esta ativo
+        self.qos_ativo        = False
+        # Inicia thread de monitoramento
+        self.monitor_thread   = hub.spawn(self._monitorar)
+        self.logger.info("=== Controlador QoS iniciado ===")
+
+    # ──────────────────────────────────────────────────────────
+    # CONEXAO DOS SWITCHES
+    # ──────────────────────────────────────────────────────────
+
+    @set_ev_cls(ofp_event.EventOFPSwitchFeatures, CONFIG_DISPATCHER)
+    def switch_features_handler(self, ev):
+        dp      = ev.msg.datapath
+        ofproto = dp.ofproto
+        parser  = dp.ofproto_parser
+        self.datapaths[dp.id] dp
+
+        # Regra table-miss: envia pacotes sem correspondencia ao controlador
+        match   = parser.OFPMatch()
+        actions = [parser.OFPActionOutput(ofproto.OFPP_CONTROLLER,
+                                          ofproto.OFPCML_NO_BUFFER)]
+        self.add_flow(dp, 0, match, actions)
+        self.logger.info("Switch s%s conectado", dp.id)
+
+    def add_flow(self, datapath, priority, match, actions, idle=0):
+        ofproto = datapath.ofproto
+        parser  = datapath.ofproto_parser
+        inst    = [parser.OFPInstructionActions(
+                   ofproto.OFPIT_APPLY_ACTIONS, actions)]
+        mod = parser.OFPFlowMod(
+            datapath=datapath, priority=priority,
+            match=match, instructions=inst,
+            idle_timeout=idle)
+        datapath.send_msg(mod)
+
+    # ────────────────────────

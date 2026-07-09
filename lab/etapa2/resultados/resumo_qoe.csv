@@ -1,0 +1,13 @@
+cenario,cliente,throughput_medio_kbps,duracao_media_s,segmentos_high,segmentos_low,pct_high,erros
+Baseline (sem degradacao),cliente1,3040.9,3.154,29,7,80.6,0
+Baseline (sem degradacao),cliente2,1728.1,3.773,18,18,50.0,0
+Baseline (sem degradacao),cliente3,1680.5,3.445,13,23,36.1,0
+Cenario 1 - Banda 1 Mbps,cliente1,2793.5,3.317,29,11,72.5,0
+Cenario 1 - Banda 1 Mbps,cliente2,1636.7,3.952,18,21,46.2,0
+Cenario 1 - Banda 1 Mbps,cliente3,1619.2,3.605,13,25,34.2,0
+Cenario 2 - Atraso 100ms,cliente1,4358.5,2.183,17,1,94.4,0
+Cenario 2 - Atraso 100ms,cliente2,3727.0,2.387,33,3,91.7,0
+Cenario 2 - Atraso 100ms,cliente3,2891.5,3.138,40,14,74.1,0
+Cenario 3 - Perda 10%,cliente1,2457.9,3.662,49,27,64.5,0
+Cenario 3 - Perda 10%,cliente2,1676.3,4.191,27,27,50.0,0
+Cenario 3 - Perda 10%,cliente3,1512.2,3.783,26,50,34.2,0

@@ -1,0 +1,135 @@
+7#!/usr/bin/env python3
+"""
+Cliente DASH simplificado 
+"""
+import urllib.request
+import urllib.error
+import time
+import sys
+import os
+
+SERVIDOR = 'http://10.0.0.10:8080'
+LOG_DIR = '/tmp/logs'
+
+def baixar_segmento(url, nome_cliente):
+"""    Baixa um segmento e mede throughput."""
+    inicio = time.time()
+    try:
+        with urllib.request.urlopen(url, timeout=10) as resp:
+            dados = resp.read()
+        fim = time.time()
+        duracao = fim - inicio
+        tamanho = len(dados)
+        throughput = (tamanho * 8) / duracao / 1000  # kbps
+        return throughput, tamanho, duracao, None
+    except urllib.error.URLError as e:
+        return 0, 0, 0, str(e)
+
+def escolher_qualidade(throughput_kbps):
+    """Algoritmo ABR simples: escolhe qualidade baseado no throughput."""
+    if throughput_kbps > 1500:
+        return 'high', 2000
+    else:
+        return 'low', 500
+
+def registrar_log(nome_cliente, segmento, qualidade,
+                  throughput, duracao, erro):
+    """Salva métricas em arquivo de log."""
+    os.makedirs(LOG_DIR, exist_ok=True)
+    log_file = f'{LOG_DIR}/{nome_cliente}.csv'
+
+    # Cria cabeçalho se arquivo não existe
+    if not os.path.exists(log_file):
+        with open(log_file, 'w') as f:
+            f.write('timestamp,segmento,qualidade,'
+                    'throughput_kbps,duracao_s,erro\n')
+
+    with open(log_file, 'a') as f:
+        timestamp = time.strftime('%H:%M:%S')
+        f.write(f'{timestamp},{segmento},{qualidade},'
+                f'{throughput:.1f},{duracao:.3f},{erro or ""}\n')
+
+def main():
+    if len(sys.argv) < 2:
+        print('Uso: python3 cliente_video.py <nome_cliente>')
+        print('Exemplo: python3 cliente_video.py cliente1')
+        sys.exit(1)
+
+    nome_cliente = sys.argv[1]
+    throughput_atual = 1000  # começa assumindo 1Mbps
+
+    print(f'\n[{nome_cliente}] Iniciando download do manifest...')
+
+    # Baixa manifest
+    try:
+        with urllib.request.urlopen(
+                f'{SERVIDOR}/manifest.mpd', timeout=10) as resp:
+            manifest = resp.read().decode()
+        print(f'[{nome_cliente}] Manifest recebido com sucesso!')
+    except Exception as e:
+        print(f'[{nome_cliente}] Erro ao baixar manifest: {e}')
+        sys.exit(1)
+
+    # Extrai segmentos do manifest
+    import xml.etree.ElementTree as ET
+    ns = {'mpd': 'urn:mpeg:dash:schema:mpd:2011'}
+    root = ET.fromstring(manifest)
+
+    segmentos_low = []
+    segmentos_high = []
+
+    for rep in root.findall('.//mpd:Representation', ns):
+        rep_id = rep.get('id')
+        for seg in rep.findall('.//mpd:SegmentURL', ns):
+            media = seg.get('media')
+            if rep_id == 'low':
+                segmentos_low.append(media)
+            elif rep_id == 'high':
+                segmentos_high.append(media)
+
+    # Fallback se manifest não tiver estrutura esperada
+    # usa stream0 como baixa qualidade e stream2 como alta
+    segmentos_low = [f'chunk-stream0-{i# Usa stream0 como baixa qualidade e stream2 como alta qualidade
+    segmentos_low = [f'chunk-stream0-{i:05d}.m4s' for i in range(1, 19)]
+    segmentos_high = [f'chunk-stream2-{i:05d}.m4s' for i in range(1, 19)]:05d}.m4s' for i in range(1, 19)]
+ 
+
+    total_segmentos = max(len(segmentos_low), len(segmentos_high))
+    print(f'[{nome_cliente}] {total_segmentos} segmentos encontrados\n')
+
+    # Loop principal de download
+    for i in range(total_segmentos):
+        qualidade, bitrate = escolher_qualidade(throughput_atual)
+
+        if qualidade == 'high' and i < len(segmentos_high):
+            segmento = segmentos_high[i]
+        elif i < len(segmentos_low):
+            segmento = segmentos_low[i]
+        else:
+            break
+
+        url = f'{SERVIDOR}/{segmento}'
+        throughput, tamanho, duracao, erro = baixar_segmento(
+            url, nome_cliente)
+
+        if erro:
+            print(f'[{nome_cliente}] Segmento {i+1}: ERRO - {erro}')
+            registrar_log(nome_cliente, i+1, qualidade,
+                         0, 0, erro)
+        else:
+            throughput_atual = throughput
+            print(f'[{nome_cliente}] Segmento {i+1}/{total_segmentos}: '
+                  f'qualidade={qualidade} '
+                  f'throughput={throughput:.0f}kbps '
+                  f'tempo={duracao:.2f}s')
+            registrar_log(nome_cliente, i+1, qualidade,
+                         throughput, duracao, None)
+
+        # Simula tempo de reprodução do segmento (2 segundos)
+        time.sleep(2)
+
+    print(f'\n[{nome_cliente}] Download concluído!')
+    print(f'[{nome_cliente}] Log salvo em {LOG_DIR}/{nome_cliente}.csv')
+
+if __name__ == '__main__':
+    main()
